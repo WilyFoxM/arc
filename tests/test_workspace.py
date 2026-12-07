@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from contextlib import closing
-from deil.store import connect, query, digest
-from deil import importers
+from arc.store import connect, query, digest
+from arc import importers
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):

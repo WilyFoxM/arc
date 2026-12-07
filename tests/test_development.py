@@ -7,16 +7,16 @@ from contextlib import closing
 from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from deil.analysis import instruction_cfg, method_packet
-from deil.evidence import assess_agent_result, validate_response_format, validate_references
-from deil.importers import capstone_operand
-from deil.store import connect, entity, observation, relation, snapshot
+from arc.analysis import instruction_cfg, method_packet
+from arc.evidence import assess_agent_result, validate_response_format, validate_references
+from arc.importers import capstone_operand
+from arc.store import connect, entity, observation, relation, snapshot
 
 
 class DevelopmentTests(unittest.TestCase):
     def test_selected_usage_and_reference_via_mcp(self):
         async def run(path, dossier, link):
-            async with stdio_client(StdioServerParameters(command=sys.executable,args=['-m','deil','serve',str(path)])) as (read,write):
+            async with stdio_client(StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])) as (read,write):
                 async with ClientSession(read,write) as session:
                     await session.initialize()
                     async def call(name,args):
@@ -90,7 +90,7 @@ class DevelopmentTests(unittest.TestCase):
 
     def test_packet_and_independent_assessments_via_mcp(self):
         async def run(path, ids):
-            async with stdio_client(StdioServerParameters(command=sys.executable,args=['-m','deil','serve',str(path)])) as (read,write):
+            async with stdio_client(StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])) as (read,write):
                 async with ClientSession(read,write) as session:
                     await session.initialize()
                     async def call(name,args):

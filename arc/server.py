@@ -58,7 +58,7 @@ def available_parts(data):
 
 def serve(path):
     with closing(connect(path,readonly=True)) as c: c.execute('SELECT count(*) FROM snapshots').fetchone()
-    app=FastMCP('DeIL')
+    app=FastMCP('ARC')
     def run(sql,args=()):
         with closing(connect(path,readonly=True)) as db: return rows(db.execute(sql,args))
 

@@ -3,7 +3,7 @@ from . import importers
 from .store import connect
 
 def main():
-    p=argparse.ArgumentParser(prog='deil'); sub=p.add_subparsers(dest='command',required=True)
+    p=argparse.ArgumentParser(prog='arc'); sub=p.add_subparsers(dest='command',required=True)
     def command(name):
         q=sub.add_parser(name); q.add_argument('workspace',help='SQLite workspace path'); return q
     command('init')

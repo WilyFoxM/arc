@@ -7,12 +7,12 @@ from pathlib import Path
 from contextlib import closing
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from deil.store import connect, entity, snapshot, observation, relation
+from arc.store import connect, entity, snapshot, observation, relation
 
 class MCPTests(unittest.TestCase):
     def test_ghidra_dataflow_graph(self):
         async def run(path,oid):
-            params=StdioServerParameters(command=sys.executable,args=['-m','deil','serve',str(path)])
+            params=StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])
             async with stdio_client(params) as (read,write):
                 async with ClientSession(read,write) as session:
                     await session.initialize()
@@ -52,7 +52,7 @@ class MCPTests(unittest.TestCase):
 
     def test_observation_paging(self):
         async def run(path, ids, original):
-            params=StdioServerParameters(command=sys.executable,args=['-m','deil','serve',str(path)])
+            params=StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])
             async with stdio_client(params) as (read,write):
                 async with ClientSession(read,write) as session:
                     await session.initialize()
@@ -97,7 +97,7 @@ class MCPTests(unittest.TestCase):
 
     def test_truncation_and_evidence_provenance(self):
         async def run(path, ids):
-            params=StdioServerParameters(command=sys.executable,args=['-m','deil','serve',str(path)])
+            params=StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])
             async with stdio_client(params) as (read,write):
                 async with ClientSession(read,write) as session:
                     await session.initialize()
@@ -179,7 +179,7 @@ class MCPTests(unittest.TestCase):
 
     def test_stdio_readonly(self):
         async def run(path):
-            params=StdioServerParameters(command=sys.executable,args=['-m','deil','serve',str(path)])
+            params=StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])
             async with stdio_client(params) as (read,write):
                 async with ClientSession(read,write) as session:
                     await session.initialize()

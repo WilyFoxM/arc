@@ -2,8 +2,8 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from deil.evidence import validate_references, validate_response_format
-from deil.store import connect,entity,observation,relation,snapshot
+from arc.evidence import validate_references, validate_response_format
+from arc.store import connect,entity,observation,relation,snapshot
 
 class EvidenceReferenceTests(unittest.TestCase):
     def test_response_format_does_not_claim_correctness(self):
