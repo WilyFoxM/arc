@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sqlite3
+import re
 from pathlib import Path
 
 SCHEMA = '''
@@ -14,6 +15,8 @@ CREATE INDEX IF NOT EXISTS observations_entity ON observations(entity_id,kind);
 CREATE TABLE IF NOT EXISTS relations(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), source_id TEXT NOT NULL REFERENCES entities(id), target_id TEXT NOT NULL REFERENCES entities(id), kind TEXT NOT NULL, location TEXT, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS relations_source ON relations(source_id,kind);
 CREATE INDEX IF NOT EXISTS relations_target ON relations(target_id,kind);
+CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY, entity_id TEXT NOT NULL REFERENCES entities(id), observation_id INTEGER NOT NULL REFERENCES observations(id), property TEXT NOT NULL, location_space TEXT NOT NULL, location TEXT NOT NULL, binary_sha256 TEXT NOT NULL, value TEXT NOT NULL, basis TEXT NOT NULL, rule TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS claims_lookup ON claims(entity_id,property,location_space,location,binary_sha256,id);
 '''
 
 def dumps(value):
@@ -41,6 +44,18 @@ def snapshot(c, source, path, version='', options=None, limitations=None, status
     key = hashlib.sha256(dumps([source, version, sha, options or {}, status, limitations or []]).encode()).hexdigest()
     c.execute('INSERT OR IGNORE INTO snapshots VALUES (?,?,?,?,?,?,?,?)', (key,source,version,str(Path(path).resolve()) if path else None,sha,opts,status,dumps(limitations or [])))
     return key
+
+def normalized_entity(value):
+    """Expose legacy native addresses in their ID's ELF space without rewriting evidence."""
+    value = dict(value)
+    metadata = value.get('metadata') or {}
+    if isinstance(metadata, str): metadata = json.loads(metadata)
+    match = re.fullmatch(r'native:0x([0-9a-fA-F]+)', value.get('id', ''))
+    if value.get('kind') == 'native_address' and match:
+        metadata = {**metadata, 'address': hex(int(match.group(1), 16)), 'address_space': 'elf_va'}
+    value['metadata'] = metadata
+    return value
+
 
 def entity(c, id, name, kind='function', metadata=None):
     c.execute('INSERT OR IGNORE INTO entities VALUES (?,?,?,?)',(id,name,kind,dumps(metadata or {})))

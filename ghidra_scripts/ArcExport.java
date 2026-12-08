@@ -1,5 +1,5 @@
-// Export selected Ghidra functions and symbols for DeIL.
-// @category DeIL
+// Export selected Ghidra functions and symbols for ARC.
+// @category ARC
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.*;
 import ghidra.framework.Application;
@@ -12,7 +12,7 @@ import com.google.gson.*;
 import java.io.*;
 import java.util.*;
 
-public class DeilExport extends GhidraScript {
+public class ArcExport extends GhidraScript {
     private JsonObject sequence(PcodeOp op) {
         JsonObject seq=new JsonObject();
         seq.addProperty("address",op.getSeqnum().getTarget().toString());

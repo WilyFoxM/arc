@@ -3,9 +3,11 @@ import json
 import re
 from contextlib import closing
 from mcp.server.fastmcp import FastMCP
-from .store import connect, query, rows
+from .store import connect, query, rows, normalized_entity
 from .evidence import validate_references, validate_response_format, assess_agent_result
 from .analysis import instruction_cfg, method_packet
+from .core.sqlite import SQLiteEvidenceReader
+from .merge import compare_native_instructions, compare_native_instruction_page, inspect_instruction_claims, call_sites
 
 
 def unpack(row, *columns):
@@ -74,7 +76,7 @@ def serve(path):
                    FROM observations o JOIN entities e ON e.id=o.entity_id
                    WHERE o.kind='ghidra' AND json_extract(o.data,'$.name') LIKE ?
                    ORDER BY name LIMIT ?""",(pattern,pattern,pattern,limit+1))
-        return {'entities':[unpack(x,'metadata') for x in matches[:limit]],'truncated':len(matches)>limit}
+        return {'entities':[normalized_entity(x) for x in matches[:limit]],'truncated':len(matches)>limit}
 
     @app.tool()
     def function_context(entity_id: str, limit: int=100) -> dict:
@@ -97,8 +99,8 @@ def serve(path):
             FROM observations o JOIN snapshots s ON s.id=o.snapshot_id WHERE o.entity_id IN ({placeholders}) ORDER BY o.id LIMIT ?""",(*ids,limit+1))
         truncated=len(obs)>limit
         obs=[evidence_status(unpack(x,'verification','derived_from')) for x in obs[:limit]]
-        return {'entity':unpack(entities[0],'metadata'),'observations':obs,'candidate_links':[unpack(x,'data') for x in links],
-                'truncated':truncated or truncated_links,'source_coverage':{source:('observed' if any(o['source']==source for o in obs) else ('unknown_truncated' if truncated or truncated_links else 'not_observed')) for source in ('metadata','ghidra','capstone','ilspy','native-dossier')},
+        return {'entity':normalized_entity(entities[0]),'observations':obs,'candidate_links':[unpack(x,'data') for x in links],
+                'truncated':truncated or truncated_links,'source_coverage':{source:('observed' if any(o['source']==source for o in obs) else ('unknown_truncated' if truncated or truncated_links else 'not_observed')) for source in ('metadata','ghidra','capstone','rewind','ilspy','native-dossier')},
                 'notice':'Candidate links do not confirm identity. Legacy Ghidra mappings have not been byte-verified. Observations and source coverage do not prove completeness or semantic correctness.'}
 
     @app.tool()
@@ -125,7 +127,7 @@ def serve(path):
                 elif part=='layout': row['data']={'declared_type':data.get('declared_type'),'fields':data.get('fields',[]),'scope':data.get('scope'),'identity_status':data.get('identity_status')}
                 elif part=='usages': row['data']={'usages':data.get('usages',{}),'constants':data.get('constants',{}),'scope':data.get('scope'),'identity_status':data.get('identity_status')}
                 elif part=='decompiled': row['data']={'decompiled':data.get('decompiled'),'decompile_error':data.get('decompile_error'),'verification':row.get('verification')}
-                else: row['data']={k:v for k,v in data.items() if k not in ('instructions','decompiled','assembly','fields','slice','usages','constants','operations','blocks')}
+                else: row['data']={k:v for k,v in data.items() if k not in ('instructions','decompiled','assembly','fields','slice','usages','constants','operations','blocks','source','calls','diagnostics','stdout','stderr')}
             elif part!='full' and isinstance(data,str): row['data']={'available_characters':len(data),'hint':'use part=full'}
             output.append(row)
         return {'observations':output,'missing_ids':sorted(set(ids)-{o['id'] for o in output}),'notice':'Attribution and candidate associations must be checked independently.'}
@@ -260,6 +262,31 @@ def serve(path):
         return {'source':evidence_status(row,data),'items':matches[offset:end], 'total':len(matches),
                 'next_offset':end if end<len(matches) else None,
                 'notice':'Dossier annotations, binary identity, method association and runtime interpretation remain unverified.'}
+
+    @app.tool()
+    def call_site_inventory(observation_id: int, callee: str='', target: str='', offset: int=0, limit: int=25) -> dict:
+        """List lexical Rewind calls or direct Capstone BL sites for one observation."""
+        with closing(connect(path,readonly=True)) as db:
+            return call_sites(SQLiteEvidenceReader(db),observation_id,callee,target,offset,limit)
+
+    @app.tool()
+    def instruction_claims(entity_id: str, address: str, binary_sha256: str, limit: int=100) -> dict:
+        """List indexed, source-attributed instruction-byte alternatives for one ELF VA and binary."""
+        with closing(connect(path,readonly=True)) as db:
+            return inspect_instruction_claims(SQLiteEvidenceReader(db),entity_id,address,binary_sha256,limit)
+
+    @app.tool()
+    def compare_native_evidence(entity_id: str, observation_ids: list[int], instruction_limit: int=256) -> dict:
+        """Compare explicitly selected Ghidra and Capstone instruction bytes at normalized ELF VA."""
+        with closing(connect(path,readonly=True)) as db:
+            return compare_native_instructions(SQLiteEvidenceReader(db),entity_id,observation_ids,instruction_limit)
+
+    @app.tool()
+    def compare_native_evidence_page(entity_id: str, observation_ids: list[int], category: str='matches',
+                                     offset: int=0, limit: int=50, instruction_limit: int=256) -> dict:
+        """Page one pair: matches, mismatches, left_only, or right_only."""
+        with closing(connect(path,readonly=True)) as db:
+            return compare_native_instruction_page(SQLiteEvidenceReader(db),entity_id,observation_ids,category,offset,limit,instruction_limit)
 
     @app.tool()
     def instruction_control_flow(observation_id: int) -> dict:

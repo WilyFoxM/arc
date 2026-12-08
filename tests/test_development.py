@@ -9,7 +9,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from arc.analysis import instruction_cfg, method_packet
 from arc.evidence import assess_agent_result, validate_response_format, validate_references
-from arc.importers import capstone_operand
+from arc.bridge.capstone import capstone_operand
 from arc.store import connect, entity, observation, relation, snapshot
 
 
