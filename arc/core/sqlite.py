@@ -18,7 +18,8 @@ class SQLiteEvidenceWriter:
 
     def snapshot(self, record: Snapshot) -> str:
         return store.snapshot(self.connection, record.source, record.path, version=record.version,
-                              options=dict(record.options), limitations=list(record.limitations), status=record.status)
+                              options=dict(record.options), limitations=list(record.limitations), status=record.status,
+                              input_sha256=record.input_sha256)
 
     def has_snapshot_data(self, snapshot_id: str) -> bool:
         return store.already(self.connection, snapshot_id)

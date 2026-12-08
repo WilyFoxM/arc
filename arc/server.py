@@ -7,7 +7,7 @@ from .store import connect, query, rows, normalized_entity
 from .evidence import validate_references, validate_response_format, assess_agent_result
 from .analysis import instruction_cfg, method_packet
 from .core.sqlite import SQLiteEvidenceReader
-from .merge import compare_native_instructions, compare_native_instruction_page, inspect_instruction_claims, call_sites
+from .merge import compare_native_instructions, compare_native_instruction_page, inspect_instruction_claims, call_sites, trace_call_result, explore_call_result, trace_memory_chain, compare_call_sites
 
 
 def unpack(row, *columns):
@@ -100,7 +100,7 @@ def serve(path):
         truncated=len(obs)>limit
         obs=[evidence_status(unpack(x,'verification','derived_from')) for x in obs[:limit]]
         return {'entity':normalized_entity(entities[0]),'observations':obs,'candidate_links':[unpack(x,'data') for x in links],
-                'truncated':truncated or truncated_links,'source_coverage':{source:('observed' if any(o['source']==source for o in obs) else ('unknown_truncated' if truncated or truncated_links else 'not_observed')) for source in ('metadata','ghidra','capstone','rewind','ilspy','native-dossier')},
+                'truncated':truncated or truncated_links,'source_coverage':{source:('observed' if any(o['source']==source for o in obs) else ('unknown_truncated' if truncated or truncated_links else 'not_observed')) for source in ('metadata','ghidra','capstone','rewind','csharp-source','ilspy','native-dossier')},
                 'notice':'Candidate links do not confirm identity. Legacy Ghidra mappings have not been byte-verified. Observations and source coverage do not prove completeness or semantic correctness.'}
 
     @app.tool()
@@ -265,9 +265,36 @@ def serve(path):
 
     @app.tool()
     def call_site_inventory(observation_id: int, callee: str='', target: str='', offset: int=0, limit: int=25) -> dict:
-        """List lexical Rewind calls or direct Capstone BL sites for one observation."""
+        """List lexical C# calls or direct Capstone BL sites for one observation."""
         with closing(connect(path,readonly=True)) as db:
             return call_sites(SQLiteEvidenceReader(db),observation_id,callee,target,offset,limit)
+
+    @app.tool()
+    def trace_native_call_result(observation_id: int, call_address: str, max_instructions: int=128, branch_choices: dict[str, str] | None=None) -> dict:
+        """Trace an AArch64 call result along selected conditional branch edges."""
+        with closing(connect(path,readonly=True)) as db:
+            return trace_call_result(SQLiteEvidenceReader(db),observation_id,call_address,max_instructions,branch_choices)
+
+    @app.tool()
+    def explore_native_call_result(observation_id: int, call_address: str, target_call_address: str='',
+                                   max_paths: int=8, max_runs: int=64, max_instructions: int=128) -> dict:
+        """Explore bounded conditional paths; each returned choice set can reproduce a full trace."""
+        with closing(connect(path,readonly=True)) as db:
+            return explore_call_result(SQLiteEvidenceReader(db),observation_id,call_address,target_call_address,
+                                       max_paths,max_runs,max_instructions)
+
+    @app.tool()
+    def trace_native_memory_chain(observation_id: int, load_address: str, max_instructions: int=64, branch_choices: dict[str, str] | None=None) -> dict:
+        """Trace 64-bit loads on an explicitly selected conditional path."""
+        with closing(connect(path,readonly=True)) as db:
+            return trace_memory_chain(SQLiteEvidenceReader(db),observation_id,load_address,max_instructions,branch_choices)
+
+    @app.tool()
+    def compare_source_native_call_sites(source_observation_ids: list[int], native_observation_id: int,
+                                         callee: str, native_target: str) -> dict:
+        """Compare explicitly associated lexical C# and native direct BL site counts."""
+        with closing(connect(path,readonly=True)) as db:
+            return compare_call_sites(SQLiteEvidenceReader(db),source_observation_ids,native_observation_id,callee,native_target)
 
     @app.tool()
     def instruction_claims(entity_id: str, address: str, binary_sha256: str, limit: int=100) -> dict:

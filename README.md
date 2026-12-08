@@ -16,7 +16,7 @@ The architecture and component boundaries are a direction, not a claim that inde
 
 The `arc` Python package contains the existing experimental prototype. It combines source observations and service data in a SQLite workspace and exposes read-only MCP tools. Its current boundaries do **not** yet implement the ARC Core / Chimera ARC separation.
 
-The Ghidra exporter and Capstone importer require separately installed tools and compatible inputs; the prototype also includes ILSpy and native-dossier importers. Rewind support is not implemented. Input and method associations may be candidates, not verified identities. See [architecture](docs/architecture.md) and [prototype](docs/prototype.md).
+The Ghidra exporter and Capstone importer require separately installed tools and compatible inputs; the prototype also includes ILSpy and native-dossier importers. Rewind C# output can be imported, but ARC does not run Rewind. Input and method associations may be candidates, not verified identities. See [architecture](docs/architecture.md) and [prototype](docs/prototype.md).
 
 Ghidra ARC Bridge and Capstone ARC Bridge are available as prototype modules under `arc.bridge`. Ghidra requires a previously exported JSON and matching ELF; Capstone disassembles an explicitly specified AArch64 ELF range. Both write records through the Core `EvidenceWriter` interface. The CLI supplies the SQLite implementation; other storage implementations must provide the same operations and transactional behavior. The Ghidra export script is `ghidra_scripts/ArcExport.java`.
 

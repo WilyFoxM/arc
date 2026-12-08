@@ -8,7 +8,7 @@ def call_sites(reader, observation_id, callee='', target='', offset=0, limit=25)
         raise ValueError('offset must be non-negative and limit 1..100')
     row=reader.observation(observation_id)
     if row is None: raise ValueError('unknown observation')
-    if row['source']=='rewind' and row['kind']=='rewind_csharp':
+    if (row['source'],row['kind']) in (('rewind','rewind_csharp'),('csharp-source','csharp_source')):
         if target: raise ValueError('target applies only to native evidence')
         if not isinstance(callee,str) or len(callee)>256: raise ValueError('invalid callee')
         values=[c for c in row['data']['calls'] if not callee or c['callee']==callee]
@@ -31,7 +31,7 @@ def call_sites(reader, observation_id, callee='', target='', offset=0, limit=25)
                            'instruction_index':index,'basis_pointer':f'/instructions/{index}'})
         scope='native_direct_bl'; basis='ELF-mapped instruction bytes'; binary=view['binary_sha256']
         notice='Direct call sites in the selected range only; targets, boundaries and runtime execution counts are not independently established.'
-    else: raise ValueError('observation must be Rewind C# or Capstone disassembly')
+    else: raise ValueError('observation must be Rewind or imported C# source, or Capstone disassembly')
     if offset>len(values): raise ValueError('offset exceeds result length')
     out={'observation_id':observation_id,'entity_id':row['entity_id'],'snapshot_id':row['snapshot_id'],
          'source':row['source'],'binary_sha256':binary,'scope':scope,'basis':basis,'total':len(values),

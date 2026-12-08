@@ -23,6 +23,7 @@ class CompileCheckTests(unittest.TestCase):
                            'class Bad { void M() { int x = "foo"; } }',
                            'class Missing { UnknownType value; }'):
                 self.writer.observation(Observation(sid,'method','rewind_csharp',{'source':source}))
+            self.writer.observation(Observation(sid,'method','csharp_source',{'source':'public class Fixed { public int Get() => 5; }'}))
 
     def tearDown(self): self.db.close(); self.tmp.cleanup()
 
@@ -31,6 +32,7 @@ class CompileCheckTests(unittest.TestCase):
 
     def test_compile_success_errors_and_provenance(self):
         success=self.run_check(1); self.assertEqual(success['result'],'compiled')
+        self.assertEqual(self.run_check(4)['result'],'compiled')
         invalid=self.run_check(2); self.assertEqual(invalid['result'],'compiler_failed')
         self.assertEqual(self.run_check(2)['snapshot_id'],invalid['snapshot_id'])
         row=self.db.execute('select id from observations where snapshot_id=?',(invalid['snapshot_id'],)).fetchone()
@@ -44,7 +46,7 @@ class CompileCheckTests(unittest.TestCase):
         missing=self.run_check(3); self.assertEqual(missing['result'],'compiler_failed')
         report=self.reader.observation(self.db.execute('select id from observations where snapshot_id=?',(missing['snapshot_id'],)).fetchone()['id'])
         self.assertIn('CS0246',[item['ruleId'] for item in report['data']['diagnostics']])
-        self.assertEqual(self.db.execute("select count(*) from observations where kind='compile_check'").fetchone()[0],3)
+        self.assertEqual(self.db.execute("select count(*) from observations where kind='compile_check'").fetchone()[0],4)
 
     def test_missing_compiler_is_not_a_compile_result(self):
         with self.assertRaises(ValueError):

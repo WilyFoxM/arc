@@ -1,6 +1,6 @@
 # Roslyn compile check
 
-`compile-check` compiles the C# text already stored in a Rewind or ILSpy observation as a library, and attaches a separate `compile_check` observation to the same entity. It uses `csc.dll` from an installed .NET SDK, directly through `dotnet`; no project, NuGet restore, custom build steps, analyzers, source generators, or generated assembly are executed. Output is written only in a temporary directory and discarded.
+`compile-check` compiles the C# text already stored in a Rewind, imported C# or ILSpy observation as a library, and attaches a separate `compile_check` observation to the same entity. It uses `csc.dll` from an installed .NET SDK, directly through `dotnet`; no project, NuGet restore, custom build steps, analyzers, source generators, or generated assembly are executed. Output is written only in a temporary directory and discarded.
 
 ```text
 python -m arc compile-check workspace.sqlite 123 --dotnet D:/tools/dotnet/dotnet.exe --langversion 9 --reference D:/refs/UnityEngine.CoreModule.dll --reference D:/refs/Assembly-CSharp.dll

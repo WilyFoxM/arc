@@ -1,5 +1,6 @@
 """Import Rewind C# as attributed source evidence and extract conservative lexical calls."""
 import re
+import hashlib
 from pathlib import Path
 from ..core import Observation, Snapshot, EvidenceWriter
 from ..store import digest
@@ -82,12 +83,40 @@ def extract_calls(text, method):
             'Argument expressions and result-use labels are syntactic; unknown uses are not missing uses.']}
 
 
-def rewind(writer: EvidenceWriter, path, entity_id, method, version, binary):
+def source_evidence(path, method, start_line=None, end_line=None):
+    """Freeze raw input once; offsets refer to BOM-free text with normalized newlines."""
+    raw=Path(path).read_bytes()
+    text=raw.decode('utf-8-sig').replace('\r\n','\n').replace('\r','\n')
+    source_hash=hashlib.sha256(raw).hexdigest()
+    text_hash=hashlib.sha256(text.encode('utf-8')).hexdigest()
+    if (start_line is None)!=(end_line is None): raise ValueError('start_line and end_line must be supplied together')
+    selection=None; selected=text; char_offset=0; line_offset=0
+    if start_line is not None:
+        parts=text.split('\n')
+        lines=[part+'\n' for part in parts[:-1]]+([parts[-1]] if parts[-1] else [])
+        if type(start_line) is not int or type(end_line) is not int or not 1<=start_line<=end_line<=len(lines):
+            raise ValueError('line range must be inclusive and within the source')
+        char_offset=sum(len(line) for line in lines[:start_line-1]); line_offset=start_line-1
+        selected=''.join(lines[start_line-1:end_line])
+        selection={'start_line':start_line,'end_line':end_line,'span':[char_offset,char_offset+len(selected)],
+                   'identity_status':'user_selected_unverified'}
+    parsed=extract_calls(selected,method)
+    if selection is not None:
+        parsed['body_span']=[x+char_offset for x in parsed['body_span']]
+        for call in parsed['calls']:
+            call['span']=[x+char_offset for x in call['span']]; call['line']+=line_offset
+            for arg in call['arguments']: arg['span']=[x+char_offset for x in arg['span']]
+            use=call['result_use']
+            if 'call_span' in use: use['call_span']=[x+char_offset for x in use['call_span']]
+    return text,parsed,source_hash,text_hash,selection
+
+
+def rewind(writer: EvidenceWriter, path, entity_id, method, version, binary, start_line=None, end_line=None):
     if not version: raise ValueError('Rewind version or commit is required')
-    text=Path(path).read_text(encoding='utf-8-sig'); parsed=extract_calls(text,method)
+    text,parsed,source_hash,text_hash,selection=source_evidence(path,method,start_line,end_line)
     binary_sha=digest(binary); check_binary(writer,binary_sha)
-    options={'entity_id':entity_id,'method':method,'binary_sha256':binary_sha,'attribution_status':'user_declared_unverified','extractor_version':1}
-    sid=writer.snapshot(Snapshot('rewind',path,version=version,options=options,
+    options={'entity_id':entity_id,'method':method,'binary_sha256':binary_sha,'attribution_status':'user_declared_unverified','extractor_version':2,'source_text_sha256':text_hash,'source_selection':selection}
+    sid=writer.snapshot(Snapshot('rewind',path,version=version,options=options,input_sha256=source_hash,
         limitations=['Source is a decompiler candidate, not independently verified behavior.',
                      'Method/entity/binary association is user declared, not verified by the bridge.',
                      'Lexical call extraction does not establish symbol identity or completeness.']))

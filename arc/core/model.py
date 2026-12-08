@@ -12,6 +12,7 @@ class Snapshot:
     options: Mapping[str, Any] = field(default_factory=dict)
     limitations: Sequence[str] = field(default_factory=tuple)
     status: str = 'import_completed'
+    input_sha256: Optional[str] = None
 
 
 @dataclass(frozen=True)

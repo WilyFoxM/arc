@@ -3,3 +3,11 @@ from .instructions import compare_native_instructions, compare_native_instructio
 from .claims import index_instruction_claims, inspect_instruction_claims
 
 from .calls import call_sites
+
+from .dataflow import trace_call_result
+
+from .explore import explore_call_result
+
+from .memory import trace_memory_chain
+
+from .call_comparison import compare_call_sites

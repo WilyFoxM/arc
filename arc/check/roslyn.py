@@ -26,9 +26,9 @@ def compile_check(reader, writer, observation_id, dotnet='dotnet', sdk_version='
     """Compile an immutable imported source and attach diagnostics to its entity."""
     row=reader.observation(observation_id)
     if row is None or row.get('entity_id') is None: raise ValueError('observation with entity required')
-    if row['kind']=='rewind_csharp': source=row['data'].get('source')
+    if row['kind'] in ('rewind_csharp','csharp_source'): source=row['data'].get('source')
     elif row['kind']=='ilspy_text': source=row['data']
-    else: raise ValueError('compile check supports Rewind C# or ILSpy text observations')
+    else: raise ValueError('compile check supports imported C# or ILSpy text observations')
     if not isinstance(source,str): raise ValueError('source text is unavailable')
     if type(timeout) is not int or not 1<=timeout<=600: raise ValueError('timeout must be 1..600 seconds')
     if not re.fullmatch(r'(?:latest|latestmajor|preview|default|\d+(?:\.\d+)?)',langversion): raise ValueError('invalid C# language version')

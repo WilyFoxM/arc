@@ -38,8 +38,10 @@ def connect(path, readonly=False):
     c.row_factory = sqlite3.Row
     return c
 
-def snapshot(c, source, path, version='', options=None, limitations=None, status='import_completed'):
-    sha = digest(path) if path else None
+def snapshot(c, source, path, version='', options=None, limitations=None, status='import_completed', input_sha256=None):
+    if input_sha256 is not None and (not isinstance(input_sha256,str) or not re.fullmatch(r'[0-9a-fA-F]{64}',input_sha256)):
+        raise ValueError('input_sha256 must be a SHA-256 hex digest')
+    sha = input_sha256.lower() if input_sha256 is not None else (digest(path) if path else None)
     opts = dumps(options or {})
     key = hashlib.sha256(dumps([source, version, sha, options or {}, status, limitations or []]).encode()).hexdigest()
     c.execute('INSERT OR IGNORE INTO snapshots VALUES (?,?,?,?,?,?,?,?)', (key,source,version,str(Path(path).resolve()) if path else None,sha,opts,status,dumps(limitations or [])))

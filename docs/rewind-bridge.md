@@ -14,3 +14,18 @@ A small lexical extractor identifies a uniquely named block-bodied method and di
 
 A comparison is a human or higher-level analysis step: explicitly select the two observations, check their binary hashes and attribution, and establish the source-name-to-native-target mapping independently. Lexical call-site counts are not dynamic path counts, and two sites can execute on different paths. The view does not automatically equate symbols, prove conflicting behavior, trace register values, model native control flow, or validate a correction.
 
+For a bounded native call-result dependency hypothesis see [native dataflow](native-dataflow.md).
+
+## Comparing a candidate with another C# version
+
+`python -m arc csharp workspace.sqlite candidate.cs native:0x1000 --method Awake --binary libil2cpp.so --role corrected --label "local correction"` imports any user-supplied C# file as `csharp-source`, distinct from a Rewind output. Roles `candidate`, `corrected`, `reference` and `unknown`, the label, and the entity/method/binary association are user declarations, not acceptance or verification. Source hash and full text are preserved; the same lexical extractor and its limitations apply. Roslyn `compile-check` accepts this observation type as well.
+
+`compare_source_native_call_sites` accepts 1–5 `source_observation_ids`, a `native_observation_id`, exact source `callee`, and `native_target` ELF VA. It returns compact lexical-site counts per C# observation and a direct-BL site count for the native observation, plus one evidence-linked example for each. All observations must belong to the same entity and the declared source binary hashes must match the native binary hash. Get all sites through `call_site_inventory` and full provenance through `get_observations`. The caller supplies the source-name-to-native-target mapping: matching hashes do not verify it or the source attribution.
+
+These counts are static and scoped to the selected source bodies and native range. They are not dynamic call counts, proof of equivalence or proof that a corrected file is correct. Missing lexical sites can arise from unsupported C# syntax; indirect native calls, other paths and out-of-range code are not counted.
+
+## Selecting a method in a large source file
+
+Both `rewind` and `csharp` accept `--start-line N --end-line M`: one-based inclusive lines identifying a user-selected excerpt that contains a complete, uniquely named block-bodied method. For example, `--method ExampleMethodB --start-line 657 --end-line 664`. Unsupported C# syntax outside the excerpt is not parsed. Unsupported syntax or unbalanced delimiters inside the excerpt still cause rejection. Selection does not verify type, overload identity, binary attribution or whether the excerpt is the intended method.
+
+The full file remains in the observation, including for compile-check. Call and argument spans are zero-based, half-open character offsets in the full stored text, and lines are one-based in that text. Selection range and offsets are recorded in snapshot options. The source text is decoded as UTF-8 with an optional BOM and CRLF/CR normalized to LF; the raw file bytes and normalized source text have separate SHA-256 identities. The raw SHA-256 stored in the snapshot is calculated from the exact byte buffer used to obtain the source text and calls. The path is provenance, not a guarantee that the current file at that path still contains those bytes.
