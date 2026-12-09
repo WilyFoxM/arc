@@ -109,3 +109,61 @@ class SQLiteEvidenceReader:
         for item in page['items']:
             item['value']=json.loads(item['value']); item['basis']=json.loads(item['basis'])
         return page
+
+    def call_claims(self, entity_id, binary_sha256, offset=0, limit=50):
+        self._bounds(offset, limit)
+        rows=self.connection.execute('''SELECT c.*, o.snapshot_id, s.source, s.version
+            FROM claims c JOIN observations o ON o.id=c.observation_id
+            JOIN snapshots s ON s.id=o.snapshot_id WHERE c.entity_id=? AND c.property='call.site'
+            AND c.binary_sha256=? ORDER BY c.id LIMIT ? OFFSET ?''',
+            (entity_id,binary_sha256,limit+1,offset)).fetchall()
+        page=self._page(rows,offset,limit)
+        for item in page['items']:
+            item['value']=json.loads(item['value']); item['basis']=json.loads(item['basis'])
+        return page
+
+    def call_claim(self, claim_id):
+        row=self.connection.execute("SELECT c.*, o.snapshot_id, s.source, s.version "
+            "FROM claims c JOIN observations o ON o.id=c.observation_id "
+            "JOIN snapshots s ON s.id=o.snapshot_id WHERE c.id=? AND c.property=?",
+            (claim_id,'call.site')).fetchone()
+        if row is None: return None
+        value=dict(row); value['value']=json.loads(value['value']); value['basis']=json.loads(value['basis'])
+        return value
+
+    def call_associations(self, entity_id, binary_sha256, offset=0, limit=50):
+        self._bounds(offset, limit)
+        rows=self.connection.execute("SELECT c.* FROM claims c WHERE c.entity_id=? AND c.property=? "
+            "AND c.binary_sha256=? ORDER BY c.id LIMIT ? OFFSET ?",
+            (entity_id,'call.association',binary_sha256,limit+1,offset)).fetchall()
+        page=self._page(rows,offset,limit)
+        for item in page['items']:
+            item['value']=json.loads(item['value']); item['basis']=json.loads(item['basis'])
+        return page
+
+    def filtered_call_context(self, entity_id, binary_sha256, callee, native_target,
+                              source_offset=0, native_offset=0, association_offset=0, limit=10):
+        for offset in (source_offset,native_offset,association_offset): self._bounds(offset,limit)
+        claims="""SELECT c.*, o.snapshot_id, s.source, s.version,
+                    json_extract(s.options,'$.artifact_role') AS source_role,
+                    json_extract(s.options,'$.label') AS source_label
+                  FROM claims c JOIN observations o ON o.id=c.observation_id
+                  JOIN snapshots s ON s.id=o.snapshot_id
+                  WHERE c.entity_id=? AND c.binary_sha256=? AND c.property='call.site' """
+        source=self.connection.execute(claims+"AND json_extract(c.value,'$.form')='lexical_csharp' "
+            "AND json_extract(c.value,'$.target.name')=? ORDER BY c.id LIMIT ? OFFSET ?",
+            (entity_id,binary_sha256,callee,limit+1,source_offset)).fetchall()
+        native=self.connection.execute(claims+"AND json_extract(c.value,'$.form')='native_direct_bl' "
+            "AND json_extract(c.value,'$.target.address')=? ORDER BY c.id LIMIT ? OFFSET ?",
+            (entity_id,binary_sha256,native_target,limit+1,native_offset)).fetchall()
+        links=self.connection.execute("SELECT c.* FROM claims c WHERE c.entity_id=? AND c.binary_sha256=? "
+            "AND c.property='call.association' AND json_extract(c.value,'$.source_target.name')=? "
+            "AND json_extract(c.value,'$.native_target.address')=? ORDER BY c.id LIMIT ? OFFSET ?",
+            (entity_id,binary_sha256,callee,native_target,limit+1,association_offset)).fetchall()
+        pages={}
+        for name,rows,offset in (('source',source,source_offset),('native',native,native_offset),('associations',links,association_offset)):
+            page=self._page(rows,offset,limit)
+            for item in page['items']:
+                item['value']=json.loads(item['value']); item['basis']=json.loads(item['basis'])
+            pages[name]=page
+        return pages

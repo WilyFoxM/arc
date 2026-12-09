@@ -1,5 +1,7 @@
 # Roslyn compile check
 
+ARC offers two separate checks: `compile-check` for one imported source observation, described below, and `roslyn-tree-check` for each assembly source group in an imported tree. `rewind-batch` uses the assembly check and can run an additional check with `--extra-reference-dir`. Each check preserves its own source observations, reference hashes, diagnostics and result; reused checks retain their original result and snapshot ID. See [IL2CPP workflow](il2cpp-workflow.md) for batch usage.
+
 `compile-check` compiles the C# text already stored in a Rewind, imported C# or ILSpy observation as a library, and attaches a separate `compile_check` observation to the same entity. It uses `csc.dll` from an installed .NET SDK, directly through `dotnet`; no project, NuGet restore, custom build steps, analyzers, source generators, or generated assembly are executed. Output is written only in a temporary directory and discarded.
 
 ```text
@@ -13,3 +15,5 @@ The default .NET reference assemblies come from the newest installed Microsoft.N
 Sources and references are checked by hash; a change during compilation discards the result. The source observation's identity and relationship to a binary remain as originally attributed. A missing reference can make valid source fail, while permissive or inappropriate references can make it pass. Direct csc checks do not reproduce Unity's project settings, scripting defines, generated code, build pipeline or platform runtime. Compilation is not behavioral equivalence, proof of correct decompilation, execution, or a Unity build.
 
 Compiler options follow Microsoft's documentation for [SARIF error logs](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-options/errors-warnings) and [explicit references](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-options/inputs).
+
+Repeat `--assumption TEXT` to preserve explicit assumptions alongside a compile-check observation. Assumptions are user-provided context, not facts verified by Roslyn; they contribute to the snapshot identity.

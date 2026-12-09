@@ -22,7 +22,7 @@ def _run(args, timeout):
 
 def compile_check(reader, writer, observation_id, dotnet='dotnet', sdk_version='',
                   framework_ref_dir='', references=(), reference_dirs=(), extra_sources=(),
-                  langversion='latest', timeout=60):
+                  langversion='latest', timeout=60, assumptions=()):
     """Compile an immutable imported source and attach diagnostics to its entity."""
     row=reader.observation(observation_id)
     if row is None or row.get('entity_id') is None: raise ValueError('observation with entity required')
@@ -30,6 +30,9 @@ def compile_check(reader, writer, observation_id, dotnet='dotnet', sdk_version='
     elif row['kind']=='ilspy_text': source=row['data']
     else: raise ValueError('compile check supports imported C# or ILSpy text observations')
     if not isinstance(source,str): raise ValueError('source text is unavailable')
+    if isinstance(assumptions, str) or len(assumptions)>32 or any(not isinstance(item,str) or not item.strip() or len(item)>1000 for item in assumptions):
+        raise ValueError('assumptions must contain at most 32 non-empty strings of at most 1000 characters')
+    assumptions=list(assumptions)
     if type(timeout) is not int or not 1<=timeout<=600: raise ValueError('timeout must be 1..600 seconds')
     if not re.fullmatch(r'(?:latest|latestmajor|preview|default|\d+(?:\.\d+)?)',langversion): raise ValueError('invalid C# language version')
     exe=shutil.which(dotnet) or (str(Path(dotnet).resolve()) if Path(dotnet).is_file() else None)
@@ -73,7 +76,7 @@ def compile_check(reader, writer, observation_id, dotnet='dotnet', sdk_version='
               'source_text_sha256':source_hash,'sdk_version':sdk.name,'compiler_sha256':digest(csc),
               'dotnet_path':str(exe),'framework_ref_dir':str(framework),'references':inputs,
               'extra_sources':source_inputs,'language_version':langversion,'target':'library',
-              'timeout_seconds':timeout,'checker_version':1}
+              'timeout_seconds':timeout,'checker_version':1,'assumptions':assumptions}
     with tempfile.TemporaryDirectory(prefix='arc-compile-') as tmp:
         temp=Path(tmp); original=temp/'observation.cs'; original.write_text(source,encoding='utf-8',newline='')
         output=temp/'result.dll'; sarif=temp/'diagnostics.sarif'
@@ -115,7 +118,7 @@ def compile_check(reader, writer, observation_id, dotnet='dotnet', sdk_version='
         data={'result':result,'source_observation_id':observation_id,'source_text_sha256':source_hash,
               'returncode':returncode,'diagnostics':diagnostics,'diagnostic_format':'SARIF 2.1.0 results',
               'stdout':stdout[:100000], 'stderr':stderr[:100000],
-              'output_truncated':len(stdout)>100000 or len(stderr)>100000,
+              'output_truncated':len(stdout)>100000 or len(stderr)>100000,'assumptions':assumptions,
               'notice':'Compilation checks this source and reference set only; it does not prove runtime correctness, behavioral equivalence, Unity compatibility or source attribution.'}
     settings['result']=result
     settings['diagnostics_sha256']=hashlib.sha256(json.dumps(diagnostics,sort_keys=True,ensure_ascii=False).encode('utf-8')).hexdigest()

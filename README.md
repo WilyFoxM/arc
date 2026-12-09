@@ -1,28 +1,20 @@
 # ARC — Abstract Representation of Code
 
-ARC is a planned representation of code and its relationships, bringing together observations from multiple analysis backends while retaining their provenance, alternatives, and uncertainty. ARC is not limited to decompiler output.
+ARC is an experimental system for collecting and querying code-analysis evidence from different tools. It keeps source observations, candidate relationships, provenance and uncertainty together so that an agent or investigator can navigate from metadata to native code and reconstructed source.
 
-## Ecosystem
+## What works today
 
-- **ARC Core**: the shared representation and contracts for entities, relationships, representations, evidence, and provenance.
-- **ARC Merge**: aggregate results from different backends and other sources without silently erasing disagreements.
-- **ARC Query/Context**: select relevant information and construct bounded responses for consumers, preserving evidence and limitations.
-- **ARC Bridge**: integrate backends. Initial targets are Ghidra, Capstone, and Rewind; [Rewind IL2CPP Decompiler](https://github.com/ratman-bit/Rewind-IL2CPP-Decompiler) C# output can be imported as source evidence.
-- [**Chimera ARC**](https://github.com/WilyFoxM/chimera-arc): planned project integration wrapper and `.chimera` service state.
+- **ARC Core** stores snapshots, entities, observations, relations and claims in a SQLite workspace. Complete input files can also be stored in hash-verified chunks.
+- **ARC Bridge** imports Ghidra exports, disassembles with Capstone, imports r2unity metadata and runs separately installed Rewind per assembly. Other importers accept C# and ILSpy output.
+- **ARC Merge** compares selected evidence and indexes candidate method addresses, source declarations, lifted methods and direct native calls. Associations and disagreements remain attributable to their sources.
+- **ARC Query/Context** exposes a read-only MCP server with bounded method context, evidence packets, pagination and reference checks.
+- **Roslyn checks** compile individual source observations or recovered assembly source groups and retain diagnostics and reference hashes. Compilation is not behavioral equivalence.
 
-The architecture and component boundaries are a direction, not a claim that independent implementations or stable APIs already exist. QDS and other previously discussed ideas remain concepts.
+[Chimera ARC](https://github.com/WilyFoxM/chimera-arc) is a separate project-integration wrapper. Its project inventory is experimental; `.chimera` persistence and shareable recipes are concepts, not yet implemented.
 
-## Existing experimental prototype
+## Get started
 
-The `arc` Python package contains the existing experimental prototype. It combines source observations and service data in a SQLite workspace and exposes read-only MCP tools. Its current boundaries do **not** yet implement the ARC Core / Chimera ARC separation.
-
-The Ghidra exporter and Capstone importer require separately installed tools and compatible inputs; the prototype also includes ILSpy and native-dossier importers. Rewind C# output can be imported, but ARC does not run Rewind. Input and method associations may be candidates, not verified identities. See [architecture](docs/architecture.md) and [prototype](docs/prototype.md).
-
-Ghidra ARC Bridge and Capstone ARC Bridge are available as prototype modules under `arc.bridge`. Ghidra requires a previously exported JSON and matching ELF; Capstone disassembles an explicitly specified AArch64 ELF range. Both write records through the Core `EvidenceWriter` interface. The CLI supplies the SQLite implementation; other storage implementations must provide the same operations and transactional behavior. The Ghidra export script is `ghidra_scripts/ArcExport.java`.
-
-The initial ARC Merge operation, `compare_native_evidence` over MCP, compares explicitly selected Ghidra and Capstone instruction observations for one native entity. It verifies the recorded binary hashes match, normalizes Ghidra addresses using the recorded byte-verified mapping and reports byte matches, mismatches and one-sided addresses with provenance. It does not create identity links or establish semantic equivalence. See [Merge comparison](docs/merge-comparison.md).
-
-`claims-index` derives source-attributed instruction-byte claims from selected observations. MCP `instruction_claims` reports their alternatives for one binary and address without deciding which is correct. See [Core claims](docs/core-claims.md).
+Python 3.10+ is required. From the repository root:
 
 ```powershell
 python -m venv .venv
@@ -32,12 +24,16 @@ python -m venv .venv
 .venv/Scripts/python -m arc serve workspace.sqlite
 ```
 
-Python 3.10+ is required. The MCP server is read-only; import is done by the CLI. Keep analysis databases and original binaries outside version control.
+The MCP server is read-only; CLI commands import evidence. Run `python -m arc --help` and `python -m arc COMMAND --help` for command arguments. Keep databases, generated output, original binaries and other private project data out of version control.
+
+An IL2CPP batch workflow, optional .NET 10 helpers and Rewind setup are described in [IL2CPP analysis](docs/il2cpp-workflow.md). Rewind, r2unity, Ghidra and any game inputs are installed or supplied separately; ARC does not distribute them. Roslyn checks require an installed .NET SDK and suitable reference assemblies.
+
+## Scope and limitations
+
+ARC is a prototype, not a stable public schema or a complete game reconstruction system. Native addresses and source/IL associations are candidates. AArch64 slices bounded by adjacent entries are not verified function bodies; direct-call indexing does not resolve indirect calls. Rewind-emitted managed IL is a reconstructed candidate, not original IL or Rewind's internal SSA. A completed tool run does not mean every method was recovered, compiles or behaves correctly.
+
+Read [architecture](docs/architecture.md), [prototype status](docs/prototype.md), [Bridge contract](docs/bridge-contract.md), [Rewind Bridge](docs/rewind-bridge.md), [compile checks](docs/compile-check.md), [Core claims](docs/core-claims.md) and [Merge comparison](docs/merge-comparison.md) for precise scope and provenance rules.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Dependencies and external analysis tools have their own licenses.
-
-Rewind C# import and source/native call-site inventory: see [Rewind Bridge](docs/rewind-bridge.md).
-
-Roslyn C# compilation of imported evidence: see [compile check](docs/compile-check.md).
+MIT; see [LICENSE](LICENSE). External tools and dependencies have their own licenses.

@@ -52,4 +52,12 @@ class CompileCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compile_check(self.reader,self.writer,1,'missing-dotnet-executable-arc')
 
+    def test_assumptions_are_attached_and_affect_identity(self):
+        with self.db:
+            a=compile_check(self.reader,self.writer,1,DOTNET,assumptions=['Field type is a candidate'])
+            b=compile_check(self.reader,self.writer,1,DOTNET,assumptions=['Different hypothesis'])
+        self.assertNotEqual(a['snapshot_id'],b['snapshot_id'])
+        ident=self.db.execute('select id from observations where snapshot_id=?',(a['snapshot_id'],)).fetchone()['id']
+        self.assertEqual(self.reader.observation(ident)['data']['assumptions'],['Field type is a candidate'])
+
 if __name__=='__main__': unittest.main()

@@ -12,9 +12,11 @@ CREATE TABLE IF NOT EXISTS entities(id TEXT PRIMARY KEY, name TEXT NOT NULL, kin
 CREATE INDEX IF NOT EXISTS entities_name ON entities(name);
 CREATE TABLE IF NOT EXISTS observations(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), entity_id TEXT REFERENCES entities(id), kind TEXT NOT NULL, location TEXT, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS observations_entity ON observations(entity_id,kind);
+CREATE INDEX IF NOT EXISTS observations_snapshot ON observations(snapshot_id);
 CREATE TABLE IF NOT EXISTS relations(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), source_id TEXT NOT NULL REFERENCES entities(id), target_id TEXT NOT NULL REFERENCES entities(id), kind TEXT NOT NULL, location TEXT, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS relations_source ON relations(source_id,kind);
 CREATE INDEX IF NOT EXISTS relations_target ON relations(target_id,kind);
+CREATE INDEX IF NOT EXISTS relations_snapshot ON relations(snapshot_id);
 CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY, entity_id TEXT NOT NULL REFERENCES entities(id), observation_id INTEGER NOT NULL REFERENCES observations(id), property TEXT NOT NULL, location_space TEXT NOT NULL, location TEXT NOT NULL, binary_sha256 TEXT NOT NULL, value TEXT NOT NULL, basis TEXT NOT NULL, rule TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS claims_lookup ON claims(entity_id,property,location_space,location,binary_sha256,id);
 '''
@@ -30,20 +32,23 @@ def digest(path):
 
 def connect(path, readonly=False):
     if readonly:
-        c = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
+        c = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=60)
         c.execute('PRAGMA query_only=ON')
     else:
-        c = sqlite3.connect(path)
+        c = sqlite3.connect(path, timeout=600)
         c.executescript(SCHEMA)
     c.row_factory = sqlite3.Row
     return c
+
+def snapshot_id(source, version='', sha=None, options=None, status='import_completed', limitations=None):
+    return hashlib.sha256(dumps([source,version,sha,options or {},status,limitations or []]).encode()).hexdigest()
 
 def snapshot(c, source, path, version='', options=None, limitations=None, status='import_completed', input_sha256=None):
     if input_sha256 is not None and (not isinstance(input_sha256,str) or not re.fullmatch(r'[0-9a-fA-F]{64}',input_sha256)):
         raise ValueError('input_sha256 must be a SHA-256 hex digest')
     sha = input_sha256.lower() if input_sha256 is not None else (digest(path) if path else None)
     opts = dumps(options or {})
-    key = hashlib.sha256(dumps([source, version, sha, options or {}, status, limitations or []]).encode()).hexdigest()
+    key = snapshot_id(source,version,sha,options,status,limitations)
     c.execute('INSERT OR IGNORE INTO snapshots VALUES (?,?,?,?,?,?,?,?)', (key,source,version,str(Path(path).resolve()) if path else None,sha,opts,status,dumps(limitations or [])))
     return key
 
@@ -75,6 +80,15 @@ def rows(cursor): return [dict(r) for r in cursor]
 
 def query(c, sql, max_rows=200):
     if not 1 <= max_rows <= 1000: raise ValueError('max_rows must be between 1 and 1000')
+    # SQLite's JSON virtual tables perform internal schema authorization on first use.
+    # Initialize only these built-ins with fixed inputs before installing the authorizer;
+    # the caller's SQL remains subject to the same write/DDL restrictions.
+    c.set_authorizer(lambda *_: sqlite3.SQLITE_OK)
+    try:
+        c.execute("SELECT value FROM json_each('[]')").fetchall()
+        c.execute("SELECT value FROM json_tree('{}')").fetchall()
+    finally:
+        c.set_authorizer(None)
     denied = {sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE,sqlite3.SQLITE_ATTACH,sqlite3.SQLITE_DETACH,sqlite3.SQLITE_PRAGMA,sqlite3.SQLITE_ALTER_TABLE,sqlite3.SQLITE_DROP_TABLE,sqlite3.SQLITE_CREATE_TABLE,sqlite3.SQLITE_TRANSACTION}
     def auth(action, arg1, arg2, db, trigger):
         if action in denied or (action == sqlite3.SQLITE_FUNCTION and (arg2 or '').lower() in ('load_extension','writefile','readfile')): return sqlite3.SQLITE_DENY

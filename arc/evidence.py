@@ -1,6 +1,7 @@
 """Validate typed references against a caller-provided packet and workspace scope."""
 import json
 import re
+from .evidence_scope import links_for, observation_scope
 
 
 def assess_agent_result(format_result, reference_result, assessments):
@@ -69,7 +70,7 @@ def validate_references(db, entity_id, references, packet):
                 not isinstance(usage['slot'],str) or not usage['slot'] or len(usage['slot'])>128):
             raise ValueError('invalid packet usage key')
         supplied_usages.add((usage['id'],usage['slot']))
-    candidates=db.execute("SELECT id,source_id,target_id FROM relations WHERE kind='candidate_address' AND (source_id=? OR target_id=?)",(entity_id,entity_id)).fetchall()
+    candidates=links_for(db,entity_id)
     scope={entity_id:[]}
     for link in candidates:
         other=link['target_id'] if link['source_id']==entity_id else link['source_id']
@@ -92,7 +93,8 @@ def validate_references(db, entity_id, references, packet):
         packet_key={'observation':'observation_ids','pcode_operation':'observation_ids','dossier_usage':'observation_ids','relation':'relation_ids','method_index':'method_indices'}[kind]
         if identifier not in packet_sets[packet_key]: errors.append('not_in_supplied_packet')
         if kind=='method_index':
-            if entity_id!='metadata:method:'+str(identifier): errors.append('method_index_does_not_match_selected_entity')
+            if entity_id!='metadata:method:'+str(identifier) and not (entity_id.startswith('r2unity-method:') and entity_id.rsplit(':',1)[-1]==str(identifier)):
+                errors.append('method_index_does_not_match_selected_entity')
             result['scope']='selected_entity' if not errors else None
         elif kind=='relation':
             row=db.execute('SELECT id,source_id,target_id,kind FROM relations WHERE id=?',(identifier,)).fetchone()
@@ -107,15 +109,17 @@ def validate_references(db, entity_id, references, packet):
                         result['scope']='candidate_address'; result['via_candidate_relation_ids']=sorted({i for entity in nearby for i in scope[entity]})
                         if not set(result['via_candidate_relation_ids']).intersection(packet_sets['relation_ids']): errors.append('candidate_link_not_in_supplied_packet')
         else:
-            row=db.execute('SELECT id,entity_id,kind,data FROM observations WHERE id=?',(identifier,)).fetchone()
+            row=db.execute('SELECT o.id,o.entity_id,o.kind,o.data,o.snapshot_id,s.options,s.source FROM observations o JOIN snapshots s ON s.id=o.snapshot_id WHERE o.id=?',(identifier,)).fetchone()
             if row is None: errors.append('observation_not_found')
             else:
                 owner=row['entity_id']; result['observation_kind']=row['kind']; result['entity_id']=owner
-                if owner not in scope: errors.append('observation_outside_selected_scope')
-                elif owner==entity_id: result['scope']='selected_entity'
+                scope_name,via=observation_scope(db,entity_id,row,candidates,packet_sets['relation_ids'],packet_sets['observation_ids'])
+                if scope_name:
+                    result['scope']=scope_name
+                    if via: result['via_candidate_relation_ids']=via
                 else:
-                    result['scope']='candidate_address'; result['via_candidate_relation_ids']=scope[owner]
-                    if not set(scope[owner]).intersection(packet_sets['relation_ids']): errors.append('candidate_link_not_in_supplied_packet')
+                    possible,_=observation_scope(db,entity_id,row,candidates,{link['id'] for link in candidates},packet_sets['observation_ids'])
+                    errors.append('candidate_link_not_in_supplied_packet' if possible else 'observation_outside_selected_scope')
                 if kind=='pcode_operation':
                     addr=ref.get('address'); time=ref.get('time')
                     if not isinstance(addr,str) or not re.fullmatch(r'(?:0[xX])?[0-9a-fA-F]+',addr): errors.append('invalid_pcode_address')

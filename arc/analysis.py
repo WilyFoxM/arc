@@ -1,6 +1,7 @@
 """Bounded, conservative views of imported Ghidra evidence."""
 import json
 from collections import deque
+from .evidence_scope import links_for, observation_scope
 
 
 def _address(value):
@@ -88,7 +89,7 @@ def method_packet(db, entity_id, observation_ids, relation_ids, instruction_limi
         if selection['slot'] in slots: raise ValueError('duplicate usage selection')
         slots.append(selection['slot'])
     if not db.execute('SELECT 1 FROM entities WHERE id=?', (entity_id,)).fetchone(): raise ValueError('unknown entity')
-    links = db.execute("SELECT * FROM relations WHERE kind='candidate_address' AND (source_id=? OR target_id=?)", (entity_id, entity_id)).fetchall()
+    links = links_for(db,entity_id)
     scope = {entity_id: []}
     for link in links:
         other = link['target_id'] if link['source_id'] == entity_id else link['source_id']
@@ -110,13 +111,18 @@ def method_packet(db, entity_id, observation_ids, relation_ids, instruction_limi
         row = db.execute('SELECT o.*,s.source,s.version,s.input_sha256,s.options,s.limitations FROM observations o JOIN snapshots s ON s.id=o.snapshot_id WHERE o.id=?', (ident,)).fetchone()
         if row is None: raise ValueError('unknown observation')
         owner = row['entity_id']
-        if owner not in scope or (owner != entity_id and not included.intersection(scope[owner])): raise ValueError('observation outside supplied candidate scope')
+        scope_name,via=observation_scope(db,entity_id,row,links,included,set(observation_ids))
+        if scope_name is None: raise ValueError('observation outside supplied candidate scope')
         data = json.loads(row['data'])
         if ident in selections and (row['kind'] != 'native_dossier' or not isinstance(data, dict)):
             raise ValueError('usage selections require a native_dossier observation')
         item = {k: row[k] for k in ('id', 'entity_id', 'kind', 'location', 'snapshot_id', 'source', 'version', 'input_sha256')}
-        item['options'] = json.loads(row['options']); item['limitations'] = json.loads(row['limitations'])
-        item['scope'] = 'selected_entity' if owner == entity_id else 'candidate_address'
+        options=json.loads(row['options']); item['options']=options if len(row['options'])<=2048 else {
+            'truncated':True,'field_count':len(options),'hint':'use snapshot_options_page for complete options',
+            **{k:options[k] for k in ('binary_sha256','metadata_snapshot_id','native_snapshot_id','address_space') if k in options}}
+        item['limitations'] = json.loads(row['limitations'])
+        item['scope'] = scope_name
+        if via: item['via_candidate_relation_ids']=via
         if row['kind'] == 'ghidra_high_pcode':
             ops = [op for op in data.get('operations', []) if op.get('anchor_in_verified_instructions') is True]
             control = [op for op in ops if op.get('opcode') in ('BRANCH', 'CBRANCH', 'BRANCHIND', 'CALL', 'CALLIND', 'RETURN')]
@@ -129,10 +135,12 @@ def method_packet(db, entity_id, observation_ids, relation_ids, instruction_limi
                             'outside_verified_instructions': data.get('outside_verified_instructions')}
             item['selection'] = {'strategy': 'verified_anchor_control_and_direct_input_definitions', 'eligible': len(ops), 'selected': len(selected), 'truncated': len(control) > operation_limit or len([op for op in ops if op in control or (op.get('address', '') + ':' + str(op.get('time'))) in needed]) > operation_limit}
             manifest_ops.extend({'id': ident, 'address': op['address'], 'time': op['time']} for op in selected if isinstance(op.get('address'), str) and type(op.get('time')) is int)
-        elif row['kind'] in ('ghidra', 'disassembly') and isinstance(data, dict):
+        elif row['kind'] in ('ghidra', 'disassembly', 'native_body') and isinstance(data, dict):
             ins = data.get('instructions', [])
             item['data'] = {'instructions': [{k: v for k, v in i.items() if k != 'raw_pcode'} for i in ins[:instruction_limit]], 'verification': data.get('verification'), 'decode_complete': data.get('decode_complete')}
             item['selection'] = {'total': len(ins), 'truncated': len(ins) > instruction_limit}
+            if row['kind']=='native_body':
+                item['data'].update({k:data.get(k) for k in ('boundary','architecture','abi','address_space','stop_reason','identity_status','notice')})
             if row['kind'] == 'ghidra':
                 # Do not present paths through omitted instructions as complete.
                 visible = { _address(i.get('address')) for i in ins[:instruction_limit] }
@@ -145,6 +153,31 @@ def method_packet(db, entity_id, observation_ids, relation_ids, instruction_limi
                 item['data']['control_flow'] = cfg
         elif row['kind'] == 'metadata':
             item['data'] = data
+        elif row['kind'] in ('metadata_method_candidate','r2unity_method','native_entry_instruction','compile_check'):
+            item['data']={k:data.get(k) for k in (('metadata_snapshot_id','declaring_type_id','method') if row['kind'] in ('metadata_method_candidate','r2unity_method') else
+                ('binary_sha256','address_space','address','bytes','mnemonic','operands','scope') if row['kind']=='native_entry_instruction' else
+                ('result','source_observation_id','source_text_sha256','assumptions','notice'))}
+        elif row['kind']=='rewind_il_method' and isinstance(data,dict):
+            ins=data.get('instructions') or []
+            item['data']={k:data.get(k) for k in ('assembly','declaring_type','name','rebuilt_token','has_body','metadata_candidate_count','match_rule','notice')}
+            item['data']['instructions']=ins[:instruction_limit]
+            item['selection']={'total':len(ins),'truncated':len(ins)>instruction_limit}
+        elif row['kind']=='pe_field_layout_candidate':
+            fields=data.get('fields',[]); item['data']={k:data.get(k) for k in ('type_index','type_name','binary_sha256','metadata_snapshot_id','status','notice')}
+            item['data']['fields']=fields[:100]; item['selection']={'total':len(fields),'truncated':len(fields)>100}
+        elif row['kind']=='pe_body_references':
+            item['data']={k:data.get(k) for k in ('body_observation_id','layout_observation_id','notice')}
+            item['data']['calls']=data.get('calls',[])[:100]; item['data']['field_displacement_matches']=data.get('field_displacement_matches',[])[:100]
+            item['selection']={'calls_total':len(data.get('calls',[])),'field_matches_total':len(data.get('field_displacement_matches',[])),
+                'truncated':len(data.get('calls',[]))>100 or len(data.get('field_displacement_matches',[]))>100}
+        elif row['kind'] in ('rewind_csharp','csharp_source') and isinstance(data,dict):
+            source=data.get('source')
+            item['data']={'source':source[:4000] if isinstance(source,str) else None,
+                          'notice':'Source attribution and behavior remain unverified.'}
+            item['selection']={'source_characters':len(source) if isinstance(source,str) else 0,
+                               'truncated':isinstance(source,str) and len(source)>4000}
+        elif row['kind']=='native_load_compare_candidate' and isinstance(data,dict):
+            item['data']={k:data.get(k) for k in ('observation_id','binary_sha256','rule','status','expression','guard','basis','assumptions','notice')}
         elif row['kind'] == 'native_dossier' and isinstance(data, dict):
             item['data'] = {k: data.get(k) for k in ('declared_type', 'fields', 'scope', 'identity_status', 'range_boundary_status')}
             usages = data.get('usages', {})
@@ -163,7 +196,7 @@ def method_packet(db, entity_id, observation_ids, relation_ids, instruction_limi
         else:
             item['data'] = None; item['selection'] = {'status': 'omitted_unsupported_kind'}
         observations.append(item)
-    method_indices = [int(entity_id.rsplit(':', 1)[1])] if entity_id.startswith('metadata:method:') and entity_id.rsplit(':', 1)[1].isdigit() else []
+    method_indices = [int(entity_id.rsplit(':', 1)[1])] if entity_id.startswith(('metadata:method:','r2unity-method:')) and entity_id.rsplit(':', 1)[1].isdigit() else []
     return {'entity_id': entity_id, 'observations': observations, 'relations': relations,
             'manifest': {'observation_ids': [i['id'] for i in observations if i.get('data') is not None], 'relation_ids': relation_ids, 'method_indices': method_indices, 'pcode_operations': manifest_ops, 'usage_entries': manifest_usages},
             'notice': 'Explicit selection is not complete evidence; candidate mappings, P-code and boundaries are unverified. Truncated content and omitted observations are not included in full.'}

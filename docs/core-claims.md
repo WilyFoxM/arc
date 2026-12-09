@@ -24,4 +24,6 @@ MCP `instruction_claims` accepts `entity_id`, hexadecimal `address` in ELF VA, `
 
 ## Current limits
 
-Only the `instruction.bytes` property is indexed. It compares instructions at the same normalized start address, with original bytes as reported by a verified Ghidra import or a Capstone binary read. It does not infer a function boundary, resolve identity, process ELF relocations, detect semantic conflicts, determine tool independence, choose a winner or model retractions. Non-instruction facts and managed/native mappings remain future work. The snapshot/observation IDs and claim IDs are workspace-local; no cross-workspace identity is claimed.
+This instruction-claim operation indexes only the `instruction.bytes` property. It compares instructions at the same normalized start address, with original bytes as reported by a verified Ghidra import or a Capstone binary read. It does not infer a function boundary, resolve identity, process ELF relocations, detect semantic conflicts, determine tool independence, choose a winner or model retractions. Other ARC operations record call-site claims and candidate managed/native relations separately; they do not establish verified identities. The snapshot/observation IDs and claim IDs are workspace-local; no cross-workspace identity is claimed.
+
+Source-attributed structured call-site claims are documented separately in [Core call claims](core-call-claims.md).

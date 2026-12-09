@@ -10,6 +10,45 @@ from mcp.client.stdio import stdio_client
 from arc.store import connect, entity, snapshot, observation, relation
 
 class MCPTests(unittest.TestCase):
+    def test_large_class_summary_and_native_context(self):
+        async def run(path, ids):
+            params=StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])
+            async with stdio_client(params) as (read,write):
+                async with ClientSession(read,write) as session:
+                    await session.initialize()
+                    async def call(name,args):
+                        result=await session.call_tool(name,args); self.assertFalse(result.isError,result.content)
+                        return json.loads(result.content[0].text)
+                    summary=await call('get_observations',{'ids':[ids['class']]})
+                    self.assertLess(len(json.dumps(summary).encode()),5000)
+                    self.assertEqual(summary['observations'][0]['data']['collection_counts']['methods'],3000)
+                    self.assertEqual(summary['observations'][0]['options']['collection_counts']['references'],300)
+                    first=await call('snapshot_options_page',{'observation_id':ids['class'],'limit':4000})
+                    content=first['content']; cursor=first['next_offset']
+                    while cursor is not None:
+                        current=await call('snapshot_options_page',{'observation_id':ids['class'],'offset':cursor,'limit':4000})
+                        content+=current['content']; cursor=current['next_offset']
+                    self.assertEqual(len(json.loads(content)['options']['references']),300)
+                    page=await call('class_methods_page',{'observation_id':ids['class'],'limit':3})
+                    self.assertEqual((len(page['items']),page['next_offset']),(3,3))
+                    context=await call('function_context',{'entity_id':'method'})
+                    self.assertEqual(context['source_coverage']['metadata'],'observed')
+                    self.assertEqual(context['candidate_links'][0]['kind'],'candidate_native_address')
+                    self.assertEqual(next(o for o in context['observations'] if o['kind']=='native_entry_instruction')['location_space'],'pe_rva')
+                    self.assertEqual(next(o for o in context['observations'] if o['kind']=='metadata_method_candidate')['location_space'],'metadata_method_index')
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'w.sqlite'
+            with closing(connect(path)) as db:
+                with db:
+                    entity(db,'type','Type','metadata_type');entity(db,'method','Type.Run','metadata_method');entity(db,'addr','0x1000','binary_address')
+                    cls=snapshot(db,'r2unity-classes',None,options={'references':[{'path':'x'*100,'sha256':'a'*64} for _ in range(300)]}); native=snapshot(db,'native-address-candidates',None,options={'address_space':'pe_rva'})
+                    observation(db,cls,'type','r2unity_class',{'name':'Type','methods':[{'index':i,'name':'m'*100} for i in range(3000)]})
+                    cid=db.execute('select last_insert_rowid()').fetchone()[0]
+                    observation(db,native,'method','metadata_method_candidate',{'method':{'index':1}},'method_index:1')
+                    observation(db,native,'addr','native_entry_instruction',{'address_space':'pe_rva','bytes':'c3'},'0x1000')
+                    relation(db,native,'method','addr','candidate_native_address',{},'0x1000')
+            asyncio.run(run(path,{'class':cid}))
+
     def test_ghidra_dataflow_graph(self):
         async def run(path,oid):
             params=StdioServerParameters(command=sys.executable,args=['-m','arc','serve',str(path)])
@@ -197,8 +236,11 @@ class MCPTests(unittest.TestCase):
                     self.assertIn('GhidraAlias',alias.content[0].text)
                     detailed=await session.call_tool('get_observations',{'ids':[context['observations'][-1]['id']],'part':'instructions'})
                     self.assertFalse(detailed.isError)
-                    bad=await session.call_tool('sql_readonly',{'sql':'DELETE FROM entities'})
-                    self.assertTrue(bad.isError)
+                    result=await session.call_tool('sql_readonly',{'sql':"SELECT value FROM json_each('[1,2]')"})
+                    self.assertEqual(json.loads(result.content[0].text)['rows'],[{'value':1},{'value':2}])
+                    for sql in ('DELETE FROM entities',"ATTACH DATABASE ':memory:' AS other",'PRAGMA writable_schema=ON'):
+                        bad=await session.call_tool('sql_readonly',{'sql':sql})
+                        self.assertTrue(bad.isError)
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'w.sqlite'
             with closing(connect(path)) as db:
